@@ -106,14 +106,14 @@
     <div class="row" style="margin-bottom:10px">
       <span class="status" id="resultSummary"></span>
       <span style="flex:1"></span>
-      <button id="allMailBtn" class="primary">메일 파일 모두 받기</button>
+      <button id="allMailBtn" class="primary">메일 모두 받기 (zip 1개)</button>
       <button id="logBtn">기록 받기 (CSV)</button>
     </div>
     <table>
       <thead><tr><th style="width:130px">업체</th><th>발주번호</th><th>받는사람 / 참조</th><th style="width:120px"></th></tr></thead>
       <tbody id="resultBody"></tbody>
     </table>
-    <p class="hint" style="margin:10px 0 0">[메일 받기]를 누르면 <code>.eml</code> 파일이 내려받아져요. 그 파일을 열면 Outlook 새 메일 창이 받는사람·참조·제목·본문·첨부가 채워진 채로 열려요. 확인하고 [보내기]만 누르세요. 발주번호를 누르면 그 PDF만 내려받아요.</p>
+    <p class="hint" style="margin:10px 0 0">[메일 받기]를 누르면 <code>.eml</code> 파일이 내려받아져요. 그 파일을 열면 Outlook 새 메일 창이 받는사람·참조·제목·본문·첨부가 채워진 채로 열려요. 확인하고 [보내기]만 누르세요. 발주번호를 누르면 그 PDF만 내려받아요.<br>[메일 모두 받기]를 누르면 모든 업체 메일이 압축파일(zip) 하나로 받아져요. 압축파일을 더블클릭해서 열고, 안에 있는 메일 파일을 하나씩 더블클릭하면 돼요.</p>
   </section>
 
   <section class="card hidden" id="checkCard">
@@ -529,17 +529,63 @@ function download(data, name, type) {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
-function downloadMail(i) {
+const emlName = subject => subject.replace(/[\\/:*?"<>|]/g, "_").slice(0, 120) + ".eml";
+function markDone(i) {
   const g = groups[i];
-  const { subject, eml } = buildEml(g);
-  download(eml, subject.replace(/[\\/:*?"<>|]/g, "_").slice(0, 120) + ".eml", "message/rfc822");
   g.done = true;
   const row = $("g" + i); row.classList.add("done");
   row.querySelector(".done-mark").innerHTML = '<span class="tag ok">받음 ✓</span>';
   for (const r of log) if (r.업체코드 === g.v.code && g.orders.some(o => o.po === r.발주번호)) r.상태 = "메일 파일 받음";
 }
-$("allMailBtn").onclick = async () => {
-  for (let i = 0; i < groups.length; i++) { downloadMail(i); await new Promise(r => setTimeout(r, 400)); }
+function downloadMail(i) {
+  const { subject, eml } = buildEml(groups[i]);
+  download(eml, emlName(subject), "message/rfc822");
+  markDone(i);
+}
+
+/* ---------- zip 만들기 (압축 없이 묶기만, 한글 파일 이름 지원) ---------- */
+const CRC_TABLE = (() => { const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+  return t; })();
+function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_TABLE[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function makeZip(files) {
+  const enc = new TextEncoder(), parts = [], central = [];
+  const d = new Date(), dosTime = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1),
+    dosDate = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  let offset = 0;
+  for (const f of files) {
+    const name = enc.encode(f.name), data = typeof f.data === "string" ? enc.encode(f.data) : f.data, crc = crc32(data);
+    const head = (sig, extra) => { const h = new DataView(new ArrayBuffer(extra)); h.setUint32(0, sig, true); return h; };
+    const lh = head(0x04034b50, 30);
+    lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
+    lh.setUint16(10, dosTime, true); lh.setUint16(12, dosDate, true); lh.setUint32(14, crc, true);
+    lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
+    parts.push(new Uint8Array(lh.buffer), name, data);
+    const ch = head(0x02014b50, 46);
+    ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(10, 0, true);
+    ch.setUint16(12, dosTime, true); ch.setUint16(14, dosDate, true); ch.setUint32(16, crc, true);
+    ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true); ch.setUint16(28, name.length, true);
+    ch.setUint32(42, offset, true);
+    central.push(new Uint8Array(ch.buffer), name);
+    offset += 30 + name.length + data.length;
+  }
+  const cdSize = central.reduce((n, a) => n + a.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+  end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: "application/zip" });
+}
+$("allMailBtn").onclick = () => {
+  if (!groups.length) return;
+  const used = new Set(), files = groups.map(g => {
+    const { subject, eml } = buildEml(g);
+    let name = emlName(subject), n = 2;
+    while (used.has(name)) name = emlName(subject).replace(/\.eml$/, `_${n++}.eml`);
+    used.add(name);
+    return { name, data: eml };
+  });
+  download(makeZip(files), `발주메일_${today()}_${groups.length}개업체.zip`, "application/zip");
+  groups.forEach((_, i) => markDone(i));
 };
 $("logBtn").onclick = () => {
   if (!log.length) return;
