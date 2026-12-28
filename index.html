@@ -380,7 +380,11 @@ async function processFiles(files) {
       for (let p = 1; p <= doc.numPages; p++) {
         const lines = await pageLines(await doc.getPage(p));
         const h = findHeader(lines);
-        if (h) {
+        const same = h && fileOrders.find(o => o.po === h.po && o.code === h.code);
+        if (same) {
+          // 2장·3장짜리 발주서: 장마다 머리글이 다시 찍혀 있으므로 같은 발주서에 이어 붙임
+          same.pages.push(p - 1); cur = same;
+        } else if (h) {
           cur = { ...h, pages: [p - 1], text: lines.join("\n"), file: f.name, bytes };
           fileOrders.push(cur);
         } else if (cur) {
@@ -394,20 +398,24 @@ async function processFiles(files) {
       if (fileOrders.every(o => o.noHeader)) warnings.push(`<b>${esc(f.name)}</b>에서 발주서 머리글(거래처명 … 발주번호)을 찾지 못했어요. 영림원 발주서 PDF가 맞는지 확인해 주세요.`);
       orders.push(...fileOrders);
     }
-    // 같은 발주번호가 두 번 올라오면 하나만
-    const seen = new Set();
+    // 같은 발주번호가 다른 파일에 또 있으면(같은 PDF를 두 번 올린 경우) 처음 것만
+    const seen = new Map();
     orders = orders.filter(o => {
       if (!o.po) return true;
-      if (seen.has(o.po)) { warnings.push(`발주번호 ${esc(o.po)}가 두 번 있어서 하나만 남겼어요.`); return false; }
-      seen.add(o.po); return true;
+      const first = seen.get(o.po);
+      if (first) { warnings.push(`발주번호 ${esc(o.po)}는 <b>${esc(first.file)}</b>에도 있어서 <b>${esc(o.file)}</b> 쪽은 뺐어요.`); return false; }
+      seen.set(o.po, o); return true;
     });
+    orders.forEach(o => o.pages.sort((a, b) => a - b));
     for (const o of orders) {
       o.fileName = `${(o.vendorName || "확인필요").replace(/[\\/:*?"<>|]/g, "_")}_${o.po || "번호없음"}.pdf`;
       o.pdf = await slicePdf(o.bytes, o.pages);
     }
     render();
-    if (warnings.length) notice("pdfMsg", "warn", warnings.join("<br>"));
-    else notice("pdfMsg", "ok", `${files.length}개 파일에서 발주서 ${orders.length}건을 찾았어요.`);
+    const multi = orders.filter(o => o.pages.length > 1).length;
+    const okMsg = `${files.length}개 파일에서 발주서 ${orders.length}건을 찾았어요.` + (multi ? ` 그중 ${multi}건은 여러 장짜리라 장을 이어 붙였어요.` : "");
+    if (warnings.length) notice("pdfMsg", "warn", okMsg + "<br>" + warnings.join("<br>"));
+    else notice("pdfMsg", "ok", okMsg);
   } catch (err) {
     console.error(err);
     notice("pdfMsg", "bad", "PDF를 읽다가 문제가 생겼어요: " + esc(err.message || err));
