@@ -332,7 +332,22 @@ const HEADER_COMPACT = /거래처명[:：]?(.+?)\((\d{1,10})\)발주번호[:：]
 
 async function pageLines(page) {
   const tc = await page.getTextContent();
-  const items = tc.items.filter(it => it.str && it.str.trim()).map(it => ({ s: it.str, x: it.transform[4], y: it.transform[5], w: it.width || 0 }));
+  // 영림원 PDF는 한글 덩어리 위에 괄호를 영문 글꼴로 따로 겹쳐 찍음 (예: "주 한림전자" + "(" + ")").
+  // 덩어리째 정렬하면 괄호 순서가 틀어지므로 글자 하나하나로 나눠 실제 위치 순서대로 맞춤.
+  // 글자 폭은 한글·한자 등 넓은 글자 1, 영문·숫자·빈칸 0.5로 나눠 어림잡음. 빈칸 글자는 버리고 간격으로 판단.
+  const wide = ch => ch.codePointAt(0) >= 0x1100;
+  const items = [];
+  for (const it of tc.items) {
+    if (!it.str || !it.str.trim()) continue;
+    const chars = [...it.str], x0 = it.transform[4], y = it.transform[5], w = it.width || 0;
+    const units = chars.reduce((n, ch) => n + (wide(ch) ? 1 : 0.5), 0) || 1;
+    let x = x0;
+    for (const ch of chars) {
+      const cw = w * (wide(ch) ? 1 : 0.5) / units;
+      if (ch.trim()) items.push({ s: ch, x, y, w: cw });
+      x += cw;
+    }
+  }
   items.sort((a, b) => b.y - a.y || a.x - b.x);
   const lines = [];
   for (const it of items) {
@@ -344,7 +359,7 @@ async function pageLines(page) {
     let out = "", prevEnd = null;
     for (const it of l.items) {
       if (prevEnd !== null && it.x - prevEnd > 1.5) out += " ";
-      out += it.s; prevEnd = it.x + it.w;
+      out += it.s; prevEnd = Math.max(prevEnd ?? -Infinity, it.x + it.w);
     }
     return out;
   });
