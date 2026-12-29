@@ -43,9 +43,9 @@ iframe{width:100%;height:85vh;border:1px solid var(--rule);border-radius:8px;mar
 </div>
 <h2 style="margin-top:22px">3. 공장별 ERP 수주 목록</h2><p class="mute">공장마다 발주 처리 전에 받은 목록을 넣으세요. 한 공장만 넣어도 그 공장은 바로 계산됩니다.</p>
 <div class="in" id="slots"></div>
-<h2 style="margin-top:22px">4. 발주 완료 내역</h2><p class="mute">이번 주에 발주한 뒤 ERP에서 받은 발주 내역을 넣으면 발주 보고가 실제 발주수량으로 바뀌고, 이미 발주한 줄은 다음 발주에서 빠집니다. 3번 목록은 그대로 두세요.</p>
+<h2 style="margin-top:22px">4. 발주 완료 내역</h2><p class="mute"><b>이 내역만 넣어도 발주 보고가 나옵니다.</b> 이번 주에 발주한 뒤 ERP에서 받은 발주 내역을 넣으세요. 1번과 3번도 넣었다면 부족수량, 계획과 비교한 보고가 나오고 이미 발주한 줄은 다음 발주에서 빠집니다. 3번 목록은 그대로 두세요.</p>
 <div class="drop" id="ePo"><b>F1, F2, F5 발주 내역</b><p class="mute">세 파일을 한 번에 넣으세요. 공장은 파일 이름으로 구분하니 이름에 F1, F2, F5 중 하나가 있어야 합니다. 예: F1발주내역.xls</p><input type="file" id="gPo" multiple accept=".xlsx,.xls,.xlsm" aria-label="발주 완료 내역 엑셀"><p id="mPo" class="err" role="status"></p><div id="poslots"></div></div>
-<p class="tools"><label class="chk">차수 구분 <select id="pomode"><option value="0">납기일자의 달로 나누기</option><option value="1">모두 1차 발주</option><option value="2">모두 2차 발주</option></select></label></p>
+<p class="tools"><label class="chk" id="modebox">차수 구분 <select id="pomode"><option value="0">납기일자의 달로 나누기</option><option value="1">모두 1차 발주</option><option value="2">모두 2차 발주</option></select></label></p>
 <p class="tools"><button id="demo">가짜 자료로 예시 보기</button><span id="msg" class="mute" role="status"></span></p>
 <div id="res" hidden>
 <div id="notes"></div>
@@ -108,28 +108,32 @@ tr.sum td{font-weight:700;border-bottom:2px solid var(--rule)}.w{display:none}.w
 <script>{
 // 행: 공장, 코드, 품목, [주차별], BALANCE, STOCK, 기발주, 1차 부족, 2차 부족, 1차 발주, 2차 발주, 경고, 1차 계획, 2차 계획, 부족
 const M=@META@,D=@DATA@;
-const $=i=>document.getElementById(i),F=n=>n?n.toLocaleString("en-US"):"-",two=!!M.p2,N=n=>n.toLocaleString("en-US");
+const $=i=>document.getElementById(i),F=n=>n?n.toLocaleString("en-US"):"-",two=!!M.p2,only=!!M.only,N=n=>n.toLocaleString("en-US");
 const esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";"),T=(i,a=D)=>a.reduce((x,r)=>x+r[i],0),G=(r,g)=>r[3].reduce((x,v,i)=>x+(M.g[i]===g?v:0),0);
 const facs=[...new Set(D.map(r=>r[0]))].sort(),L=M.l;
 // 발주 완료 내역이 있는 공장은 실제 수량. S: 0 예정, 1 일부 완료, 2 완료
-const H=(f,k)=>!!M.h?.[f]?.[k],anyH=facs.some(f=>H(f,0)||H(f,1)),S=[0,1].map(k=>{const u=facs.filter(f=>H(f,k)||D.some(r=>r[0]===f&&r[9+k])),n=u.filter(f=>H(f,k)).length;return !n?0:n<u.length?1:2}),W=["발주 예정","일부 발주 완료","발주 완료"],Z=k=>!anyH?" 발주":S[k]===2?" 발주완료":S[k]?" 발주":" 발주예정";
+// only: 발주 내역만 넣은 보고. 행은 공장, 코드, 품목, [달별 수량], 줄 수
+const H=(f,k)=>!!M.h?.[f]?.[k],anyH=facs.some(f=>H(f,0)||H(f,1)),S=[0,1].map(k=>{const u=facs.filter(f=>H(f,k)||D.some(r=>r[0]===f&&r[9+k])),n=u.filter(f=>H(f,k)).length;return !n?0:n<u.length?1:2}),W=[M.noerp?"발주 내역 없음":"발주 예정","일부 발주 완료","발주 완료"],Z=k=>!anyH?" 발주":S[k]===2?" 발주완료":S[k]||M.noerp?" 발주":" 발주예정";
+const V=(r,k)=>only?r[3][k]:r[9+k],VS=(k,a=D)=>a.reduce((x,r)=>x+V(r,k),0);
+if(only){$("h0").textContent=M.title+" · "+M.date+" 기준";$("h1").innerHTML=L.map((l,k)=>esc(l)+" "+N(VS(k))+" 발주 완료").join("<br>");$("h2").textContent=L.map((l,k)=>`${l} ${D.filter(r=>r[3][k]).length}개 품목(${M.n[k]}줄)`).join(", ")+"을 발주했습니다."}else{
 $("h0").textContent=M.title+" · "+M.date+" 기준"+(anyH?"":" 발주 예정 수량");
 $("h1").innerHTML=anyH?(two?[0,1]:[0]).map(k=>esc(L[k])+" "+N(T(9+k))+" "+W[S[k]]).join("<br>"):esc(L[0])+" "+N(T(9))+(two?"<br>"+esc(L[1])+" "+N(T(10)):"")+" 발주 예정";
-$("h2").textContent=anyH?`전체 ${D.length}개 품목 중 `+(two?[0,1]:[0]).map(k=>`${L[k]} ${D.filter(r=>r[9+k]).length}개 품목(${M.n[k]}줄) ${W[S[k]]}`).join(", ")+"입니다.":`전체 ${D.length}개 품목 중 ${L[0]} ${D.filter(r=>r[9]).length}개${two?`, ${L[1]} ${D.filter(r=>r[10]).length}개`:""} 품목을 발주할 예정입니다. ERP 수주는 ${L[0]} ${M.n[0]}줄${two?`, ${L[1]} ${M.n[1]}줄`:""}입니다.`;
-const kinds=[["j",L[0],9],...(two?[["f",L[1],10]]:[])],fs=(f,i)=>T(i,D.filter(r=>r[0]===f)),mx=Math.max(1,...facs.flatMap(f=>kinds.map(k=>fs(f,k[2]))));
-$("bars").innerHTML=facs.map(f=>`<div class="fac"><b>${esc(f)}</b>`+kinds.map(([c,l,i])=>{const v=fs(f,i);return `<div class="bar ${c}"><i style="width:${v/mx*100}%${v?"":";min-width:0"}"></i><span>${esc(l)}${anyH?(H(f,i-9)?" 완료":v?" 예정":""):""} <b>${v?N(v):"없음"}</b></span></div>`}).join("")+"</div>").join("");
-const bad=D.filter(r=>r[11]),df=D.flatMap(r=>[0,1].filter(k=>H(r[0],k)&&r[9+k]!==r[12+k]).map(k=>[r,k]));
-$("side").innerHTML=(bad.length?`<div class="chk"><strong>확인 필요 ${bad.length}건</strong>${bad.slice(0,8).map(r=>`<p>${esc(r[0])} ${esc(r[2])} (${esc(r[1])}): 부족 ${N(r[14])}, ${esc(r[11])}</p>`).join("")}${bad.length>8?"<p>나머지는 아래 표에서 확인하세요.</p>":""}</div>`:"")+`<dl>${anyH?`<dt>계획과 다르게 발주한 품목 ${df.length}건</dt><dd>${df.length?df.slice(0,8).map(([r,k])=>`${esc(L[k])} ${esc(r[0])} ${esc(r[2])}: 계획 ${N(r[12+k])}, 발주 ${N(r[9+k])} (${r[9+k]>r[12+k]?"+":""}${N(r[9+k]-r[12+k])})`).join("<br>")+(df.length>8?"<br>나머지는 엑셀에서 확인하세요.":""):"모두 계획대로 발주했습니다."}</dd>`:""}<dt>발주수량</dt><dd>ERP 수주를 줄 단위로 발주하므로 부족수량과 다릅니다. 부족수량은 ${esc(L[0])} ${N(T(7))}${two?`, ${esc(L[1])} ${N(T(8))}`:""}입니다.</dd><dt>${esc(L[0])} 부족수량</dt><dd>필요량(${esc(M.p1)})에서 STOCK과 기발주를 뺀 수량</dd>${two?`<dt>${esc(L[1])} 부족수량</dt><dd>${esc(L[0])}에 쓰고 남은 수량까지 뺀 필요량(${esc(M.p2)}). ${esc(L[0])}에 부족수량보다 더 발주한 만큼 ${esc(L[1])} 발주가 줄어듭니다.</dd>`:""}</dl>`;
+$("h2").textContent=anyH?`전체 ${D.length}개 품목 중 `+(two?[0,1]:[0]).map(k=>`${L[k]} ${D.filter(r=>r[9+k]).length}개 품목(${M.n[k]}줄) ${W[S[k]]}`).join(", ")+"입니다.":`전체 ${D.length}개 품목 중 ${L[0]} ${D.filter(r=>r[9]).length}개${two?`, ${L[1]} ${D.filter(r=>r[10]).length}개`:""} 품목을 발주할 예정입니다. ERP 수주는 ${L[0]} ${M.n[0]}줄${two?`, ${L[1]} ${M.n[1]}줄`:""}입니다.`;}
+const kinds=only?L.map((l,k)=>[k%2?"f":"j",l,k]):[["j",L[0],0],...(two?[["f",L[1],1]]:[])],fs=(f,k)=>VS(k,D.filter(r=>r[0]===f)),mx=Math.max(1,...facs.flatMap(f=>kinds.map(k=>fs(f,k[2]))));
+$("bars").innerHTML=facs.map(f=>`<div class="fac"><b>${esc(f)}</b>`+kinds.map(([c,l,i])=>{const v=fs(f,i);return `<div class="bar ${c}"><i style="width:${v/mx*100}%${v?"":";min-width:0"}"></i><span>${esc(l)}${only?" 완료":anyH?(H(f,i)?" 완료":v?" 예정":""):""} <b>${v?N(v):"없음"}</b></span></div>`}).join("")+"</div>").join("");
+const bad=only?[]:D.filter(r=>r[11]),df=only?[]:D.flatMap(r=>[0,1].filter(k=>H(r[0],k)&&r[12+k]!==null&&r[9+k]!==r[12+k]).map(k=>[r,k]));
+$("side").innerHTML=only?`${M.none.length?`<div class="chk"><strong>${esc(M.none.join(", "))} 발주 내역 없음</strong><p>이 보고의 합계에 들어 있지 않습니다.</p></div>`:""}<dl><dt>발주수량</dt><dd>ERP 발주 내역의 수량을 납기일자의 달로 나눠 더했습니다.</dd>${L.map((l,k)=>`<dt>${esc(l)} 납기일자</dt><dd>${esc(M.due[k]||"없음")}</dd>`).join("")}</dl>`:(bad.length?`<div class="chk"><strong>확인 필요 ${bad.length}건</strong>${bad.slice(0,8).map(r=>`<p>${esc(r[0])} ${esc(r[2])} (${esc(r[1])}): 부족 ${N(r[14])}, ${esc(r[11])}</p>`).join("")}${bad.length>8?"<p>나머지는 아래 표에서 확인하세요.</p>":""}</div>`:"")+`<dl>${anyH&&!M.noerp?`<dt>계획과 다르게 발주한 품목 ${df.length}건</dt><dd>${df.length?df.slice(0,8).map(([r,k])=>`${esc(L[k])} ${esc(r[0])} ${esc(r[2])}: 계획 ${N(r[12+k])}, 발주 ${N(r[9+k])} (${r[9+k]>r[12+k]?"+":""}${N(r[9+k]-r[12+k])})`).join("<br>")+(df.length>8?"<br>나머지는 엑셀에서 확인하세요.":""):"모두 계획대로 발주했습니다."}</dd>`:""}<dt>발주수량</dt><dd>ERP 수주를 줄 단위로 발주하므로 부족수량과 다릅니다. 부족수량은 ${esc(L[0])} ${N(T(7))}${two?`, ${esc(L[1])} ${N(T(8))}`:""}입니다.</dd><dt>${esc(L[0])} 부족수량</dt><dd>필요량(${esc(M.p1)})에서 STOCK과 기발주를 뺀 수량</dd>${two?`<dt>${esc(L[1])} 부족수량</dt><dd>${esc(L[0])}에 쓰고 남은 수량까지 뺀 필요량(${esc(M.p2)}). ${esc(L[0])}에 부족수량보다 더 발주한 만큼 ${esc(L[1])} 발주가 줄어듭니다.</dd>`:""}</dl>`;
 $("fac").innerHTML='<option value="">전체 공장</option>'+facs.map(f=>`<option>${esc(f)}</option>`).join("");
-$("kind").innerHTML='<option value="o">부족·발주 품목</option>'+kinds.map(k=>`<option value="${k[0]}">${esc(k[1])}${Z(k[2]-9)}</option>`).join("")+'<option value="">전체 품목</option>';
-const C=[["공장",r=>r[0],"l"],["품목",r=>r[2],"l name"],...M.w.map((w,i)=>[w,r=>r[3][i],"w"]),[L[0]+" 필요",r=>G(r,1)],...(two?[[L[1]+" 필요",r=>G(r,2)]]:[]),["BALANCE",r=>r[4],"w"],["STOCK",r=>r[5]],["기발주",r=>r[6]],[L[0]+" 부족",r=>r[7]],...(two?[[L[1]+" 부족",r=>r[8]]]:[]),[L[0]+Z(0),r=>r[9],"j"],...(two?[[L[1]+Z(1),r=>r[10],"f"]]:[])];
+$("kind").innerHTML=(only?"":'<option value="o">부족·발주 품목</option>')+(only?'<option value="">전체 품목</option>':"")+kinds.map(k=>`<option value="${k[2]}">${esc(k[1])}${only?" 발주완료":Z(k[2])}</option>`).join("")+(only?"":'<option value="">전체 품목</option>');if(only){$("wk").parentElement.hidden=true;$("wk").parentElement.style.display="none"}
+
+const C=only?[["공장",r=>r[0],"l"],["품목",r=>r[2],"l name"],...L.map((l,k)=>[l+" 발주완료",r=>r[3][k],k%2?"f":"j"]),...(L.length>1?[["합계",r=>r[3].reduce((a,v)=>a+v,0)]]:[]),["발주 줄 수",r=>r[4]]]:[["공장",r=>r[0],"l"],["품목",r=>r[2],"l name"],...M.w.map((w,i)=>[w,r=>r[3][i],"w"]),[L[0]+" 필요",r=>G(r,1)],...(two?[[L[1]+" 필요",r=>G(r,2)]]:[]),["BALANCE",r=>r[4],"w"],["STOCK",r=>r[5]],["기발주",r=>r[6]],[L[0]+" 부족",r=>r[7]],...(two?[[L[1]+" 부족",r=>r[8]]]:[]),[L[0]+Z(0),r=>r[9],"j"],...(two?[[L[1]+Z(1),r=>r[10],"f"]]:[])];
 let sort=-1,dir=1,rows=[];
 function draw(){
  const q=$("q").value.trim().toLowerCase(),f=$("fac").value,k=$("kind").value;
- rows=D.filter(r=>(!f||r[0]===f)&&(!q||(r[1]+" "+r[2]).toLowerCase().includes(q))&&(!k||(k==="j"?r[9]:k==="f"?r[10]:r[7]+r[8]+r[9]+r[10])));
+ rows=D.filter(r=>(!f||r[0]===f)&&(!q||(r[1]+" "+r[2]).toLowerCase().includes(q))&&(!k||(k==="o"?r[7]+r[9]+(two?r[8]+r[10]:0):V(r,+k))));
  if(sort>=0){const g=C[sort][1];rows.sort((a,b)=>{const x=g(a),y=g(b);return (typeof x==="string"?x.localeCompare(y):x-y)*dir})}
  $("t").tHead.innerHTML="<tr>"+C.map((c,i)=>`<th class="${c[2]||""}" aria-sort="${sort===i?(dir>0?"ascending":"descending"):"none"}"><button data-i="${i}">${esc(c[0])}${sort===i?(dir>0?" ▲":" ▼"):""}</button></th>`).join("")+"</tr>";
- $("t").tBodies[0].innerHTML='<tr class="sum">'+C.map((c,i)=>`<td class="${c[2]||""}">${i===0?"":i===1?"합계":F(rows.reduce((a,r)=>a+c[1](r),0))}</td>`).join("")+"</tr>"+rows.map(r=>"<tr>"+C.map((c,i)=>i===1?`<td class="l name">${esc(r[2])}<small>${esc(r[1])}${r[11]?` <span class="warn">${esc(r[11])}</span>`:""}</small></td>`:`<td class="${c[2]||""}">${i?F(c[1](r)):esc(r[0])}</td>`).join("")+"</tr>").join("");
+ $("t").tBodies[0].innerHTML='<tr class="sum">'+C.map((c,i)=>`<td class="${c[2]||""}">${i===0?"":i===1?"합계":F(rows.reduce((a,r)=>a+c[1](r),0))}</td>`).join("")+"</tr>"+rows.map(r=>"<tr>"+C.map((c,i)=>i===1?`<td class="l name">${esc(r[2])}<small>${esc(r[1])}${!only&&r[11]?` <span class="warn">${esc(r[11])}</span>`:""}</small></td>`:`<td class="${c[2]||""}">${i?F(c[1](r)):esc(r[0])}</td>`).join("")+"</tr>").join("");
  $("t").className=$("wk").checked?"wk":"";
  $("cnt").textContent=rows.length?rows.length+"개 품목":"조건에 맞는 품목이 없습니다. 검색어나 구분을 바꿔 보세요.";
 }
@@ -144,7 +148,7 @@ draw();
 <script>{
 const $=i=>document.getElementById(i),N=n=>n.toLocaleString("en-US"),F=n=>n?N(n):"-",esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 const FACS=["F1","F2","F5"];
-let need=null,orders=null,out=null,demo=false,slot={},done=new Map(),po={},cf="F1",cs=1,manual={},view="items",names={need:"",erp:""};
+let solo=null,need=null,orders=null,out=null,demo=false,slot={},done=new Map(),po={},cf="F1",cs=1,manual={},view="items",names={need:"",erp:""};
 const isBad=r=>/^ERP/.test(r.st1)||/^ERP/.test(r.st2),day=n=>n>90000?"":new Date((n-25569)*864e5).toISOString().slice(0,10);
 const today=()=>{const d=new Date();return `${d.getFullYear()}년 ${d.getMonth()+1}월 ${d.getDate()}일`};
 const read=async f=>{const wb=XLSX.read(await f.arrayBuffer(),{type:"array"});return wb.SheetNames.map(name=>({name,rows:XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,raw:true,defval:null})}))};
@@ -178,37 +182,44 @@ async function onPo(fs){if(!fs.length)return;leave();const notes=[],errs=[],hit=
   po[x]=[...(po[x]||[]),...add];hit.add(x);showPo(x)
  }catch(e){errs.push(`${f.name}: ${e.message||"파일을 읽지 못했습니다."}`)}
  $("mPo").innerHTML=errs.map(esc).join("<br>");say("msg",notes.join(" "),"mute");run();
- if(hit.size&&out){for(const x of hit)for(const o of slot[x]||[])if(out.has(x,done.get(o.id)))done.delete(o.id);draw();if(!errs.length)go("report")}}
+ if(hit.size&&out&&!orders){if(!errs.length)go("report")}else if(hit.size&&out){for(const x of hit)for(const o of slot[x]||[])if(out.has(x,done.get(o.id)))done.delete(o.id);draw();if(!errs.length)go("report")}}
 const per=()=>{const v=i=>$(i).value===""?null:+$(i).value;return[[v("a0"),v("a1")],v("b0")===null&&v("b1")===null?null:[v("b0"),v("b1")]]};
-function run(){out=null;$("res").hidden=true;if(!need){if(orders)say("msg","KET 필요수량 엑셀을 넣으면 결과가 나옵니다.","mute");return}
- if(!orders){say("msg","공장별 ERP 수주 목록을 넣으면 결과가 나옵니다.","mute");return}
+// 필요수량 없이 발주 내역만 있을 때
+function runSolo(all){solo=KET.poOnly(all);const{labels:L,rows}=solo,facs=[...new Set(rows.map(r=>r.fac))],sum=(rs,i)=>rs.reduce((a,r)=>a+r.qty[i],0),cnt=(i,f)=>all.filter(o=>solo.month(o)===i&&(!f||o.fac===f)).length;
+ const miss=FACS.filter(f=>!facs.includes(f));$("notes").innerHTML=miss.length?`<p class="note">${miss.join(", ")} 발주 내역을 넣지 않아 보고에서 빠져 있습니다.</p>`:"";
+ const line=(t,rs,f)=>`<tr class="${f?"":"tot"}"><td class="l">${esc(t)}</td>${L.map((_,i)=>`<td>${cnt(i,f)}</td><td class="${i%2?"f":"j"}">${F(sum(rs,i))}</td>`).join("")}</tr>`;
+ $("sum").innerHTML=`<table><tr><th class="l">공장</th>${L.map(l=>`<th>${esc(l)} 발주 줄</th><th>${esc(l)} 발주완료</th>`).join("")}</tr>${facs.map(f=>line(f,rows.filter(r=>r.fac===f),f)).join("")}${line("합계",rows,"")}</table>`;
+ if(/결과가 나옵니다/.test($("msg").textContent)||$("msg").className==="err")say("msg","","mute");$("res").hidden=false;go("report")}
+function run(){out=solo=null;$("res").hidden=true;const all=FACS.flatMap(f=>po[f]||[]);$("tab-items").hidden=!need;$("tab-check").hidden=!need||!orders;$("modebox").hidden=!need;if(!need){if(all.length)return runSolo(all);if(orders)say("msg","KET 필요수량 엑셀을 넣으면 결과가 나옵니다.","mute");return}
+ if(!orders&&!all.length){say("msg","공장별 ERP 수주 목록을 넣으면 결과가 나옵니다.","mute");return}
  const[p1,p2]=per();if(p2&&(p2[0]===null||p2[1]===null)){say("msg","2차 시작과 끝을 모두 고르거나 둘 다 '없음'으로 두세요.","err");return}
- const all=FACS.flatMap(f=>po[f]||[]);
+ const ords=orders||[];if(!orders&&view==="check")go("report");
  try{const sp=KET.splitPo(need,p1,p2,all,+$("pomode").value),one={};for(const k in sp.actual)one[k]=[sp.actual[k][0],[]];
-  const base=KET.compute(need,orders,p1,p2,manual),mid=KET.compute(need,orders,p1,p2,manual,one);out=KET.compute(need,orders,p1,p2,manual,sp.actual);
+  const base=KET.compute(need,ords,p1,p2,manual),mid=KET.compute(need,ords,p1,p2,manual,one);out=KET.compute(need,ords,p1,p2,manual,sp.actual);
   const has=new Set([...sp.step].map(([o,k])=>o.fac+k));out.po=sp;out.has=(f,k)=>has.has(f+k);out.any=[1,2].map(k=>FACS.some(f=>has.has(f+k)));
   // 보고용: 발주 내역이 있는 공장은 실제 수량, 없으면 계획 수량
-  out.rows.forEach((r,i)=>{r.h1=out.has(r.fac,1);r.h2=out.has(r.fac,2);r.p1=base.rows[i].o1;r.p2=mid.rows[i].o2;r.v1=r.h1?r.a1:r.o1;r.v2=r.h2?r.a2:r.o2;r.x1=Math.max(0,r.s1-r.v1);r.x2=Math.max(0,r.s1+r.s2-r.v1-r.v2-r.x1)})}catch(e){say("msg",e.message,"err");return}
+  out.rows.forEach((r,i)=>{r.h1=out.has(r.fac,1);r.h2=out.has(r.fac,2);r.p1=slot[r.fac]?base.rows[i].o1:null;r.p2=slot[r.fac]?mid.rows[i].o2:null;r.v1=r.h1?r.a1:r.o1;r.v2=r.h2?r.a2:r.o2;r.x1=Math.max(0,r.s1-r.v1);r.x2=Math.max(0,r.s1+r.s2-r.v1-r.v2-r.x1)})}catch(e){say("msg",e.message,"err");return}
  if($("msg").className==="err"||/결과가 나옵니다/.test($("msg").textContent))say("msg","","mute");out.two=!!p2;$("res").hidden=false;draw()}
-const tot=(rs,k)=>rs.reduce((a,r)=>a+r[k],0),picked=(s,f)=>orders.filter(o=>out.pick.has(o)&&(!s||out.pick.get(o)===s)&&(!f||o.fac===f));
+const tot=(rs,k)=>rs.reduce((a,r)=>a+r[k],0),picked=(s,f)=>(orders||[]).filter(o=>out.pick.has(o)&&(!s||out.pick.get(o)===s)&&(!f||o.fac===f));
 function opts(id,h){const had=$(id).options.length,v=$(id).value;$(id).innerHTML=h;if(had&&[...$(id).options].some(o=>o.value===v))$(id).value=v}
 function draw(){const{rows,labels:[l1,l2]}=out,facs=[...new Set(rows.map(r=>r.fac))].sort(),two=out.two,ns=[];
  if(out.skippedFirst)ns.push("첫 ETD를 건너뛰었습니다. 앞 주차 필요량이 빠져 추가발주가 적게 나올 수 있습니다.");
  if(out.outEtd.length||out.outGi.length)ns.push(`기간 밖이라 계산에서 빠진 열: ${[...out.outEtd,...out.outGi].join(", ")}`);
- const lack=facs.filter(f=>!slot[f]);if(lack.length)ns.push(`${lack.join(", ")} ERP 목록을 아직 넣지 않았습니다. 합계와 발주 보고에 ${lack.join(", ")} 발주수량이 빠져 있습니다.`);
+ const none=facs.filter(f=>!slot[f]&&(out.has(f,1)||out.has(f,2)));if(none.length)ns.push(`${none.join(", ")} ERP 수주 목록이 없어 계획과 비교하지 않고, 아직 발주하지 않은 수량은 보고에 넣지 않습니다.`);
+ const lack=facs.filter(f=>!slot[f]&&!none.includes(f));if(lack.length)ns.push(`${lack.join(", ")} ERP 수주 목록이나 발주 내역을 아직 넣지 않았습니다. 합계와 발주 보고에 ${lack.join(", ")} 발주수량이 빠져 있습니다.`);
  const sp=out.po,brief=a=>a.slice(0,5).map(o=>`${o.fac} ${o.name} ${N(o.qty)}`).join(", ")+(a.length>5?" 외":"");
  if(sp.same)ns.push("1차와 2차가 같은 달에 끝나 발주 완료 내역을 모두 1차로 보았습니다. 2차 발주라면 차수 구분을 바꾸세요.");
  if(sp.outside.length)ns.push(`납기일자가 발주 기간 밖이라 반영하지 않은 발주 ${sp.outside.length}줄: ${brief(sp.outside)}. 이번 발주가 맞으면 차수 구분을 바꾸세요.`);
  if(sp.unknown.length)ns.push(`필요수량 파일에 없는 품목이라 보고에서 빠진 발주 ${sp.unknown.length}줄: ${brief(sp.unknown)}`);
  const byK=new Map(rows.map(r=>[r.key,r])),ms=out.miss.map(m=>({...byK.get(m.key),qty:m.qty})).filter(m=>slot[m.fac]);if(ms.length)ns.push(`ERP 수주 목록에 같은 수량이 없는 발주 ${ms.length}줄: ${brief(ms)}. 3번에 발주하기 전에 받은 목록을 넣었는지 확인하세요.`);
- const left=orders.filter(o=>out.pick.has(o)&&!out.got.has(o)&&out.has(o.fac,out.pick.get(o)));if(left.length)ns.push(`부족한데 발주 완료 내역에 없는 ${left.length}줄은 계속 발주할 줄로 표시합니다: ${brief(left)}`);
+ const left=(orders||[]).filter(o=>out.pick.has(o)&&!out.got.has(o)&&out.has(o.fac,out.pick.get(o)));if(left.length)ns.push(`부족한데 발주 완료 내역에 없는 ${left.length}줄은 계속 발주할 줄로 표시합니다: ${brief(left)}`);
  const nb=rows.filter(isBad);if(nb.length)ns.push(`ERP 수주가 없거나 부족한 품목 ${nb.length}건: ${nb.slice(0,5).map(r=>r.fac+" "+r.name).join(", ")}${nb.length>5?" 외":""}`);
  $("notes").innerHTML=ns.map(n=>`<p class="note">${esc(n)}</p>`).join("");
  const dn=(rs,f,k)=>!out.any[k-1]?"":`<td class="${k===1?"j":"f"}">${f&&!out.has(f,k)?"내역 없음":F(tot(rs,"a"+k))}</td>`;
  const line=(t,rs,f)=>`<tr class="${f?"":"tot"}"><td class="l">${esc(t)}</td><td>${F(tot(rs,"s1"))}</td><td>${f&&!slot[f]?"":picked(1,f).length}</td><td class="j">${f&&!slot[f]?"목록 없음":F(tot(rs,"o1"))}</td>${dn(rs,f,1)}${two?`<td>${F(tot(rs,"s2"))}</td><td>${f&&!slot[f]?"":picked(2,f).length}</td><td class="f">${f&&!slot[f]?"목록 없음":F(tot(rs,"o2"))}</td>${dn(rs,f,2)}`:""}</tr>`;
  $("sum").innerHTML=`<table><tr><th class="l">공장</th><th>${l1} 추가발주수량</th><th>${l1} 체크할 줄</th><th>${l1} ERP 합계</th>${out.any[0]?`<th>${l1} 발주완료</th>`:""}${two?`<th>${l2} 추가발주수량</th><th>${l2} 체크할 줄</th><th>${l2} ERP 합계</th>${out.any[1]?`<th>${l2} 발주완료</th>`:""}`:""}</tr>${facs.map(f=>line(f,rows.filter(r=>r.fac===f),f)).join("")}${line("합계",rows,"")}</table>`;
  const fo='<option value="">전체 공장</option>'+facs.map(f=>`<option>${esc(f)}</option>`).join("");opts("fac",fo);if(!two)cs=1;
- items();lines();if(view==="report")report()}
+ items();if(orders)lines();if(view==="report")report()}
 function items(){const{rows,labels:[l1,l2]}=out,two=out.two,q=$("q").value.trim().toLowerCase(),f=$("fac").value,s=$("show").value;
  const rs=rows.filter(r=>(!f||r.fac===f)&&(!q||(r.code+" "+r.name).toLowerCase().includes(q))&&(!s||(s==="2"?isBad(r):r.s1+r.s2+r.o1+r.o2||manual[r.key])));
  const st=(r,k)=>`<td class="l${/ERP/.test(r[k])?" bad":""}">${r[k]}</td>`,inp=(r,i)=>`<td><input inputmode="numeric" data-k="${esc(r.key)}" data-i="${i}" value="${manual[r.key]?.[i]??""}" aria-label="${esc(r.name)} ${[l1,l2][i]} 직접 입력"></td>`;
@@ -234,24 +245,30 @@ $("only").onchange=()=>lines();
 $("lines").addEventListener("click",e=>{const tr=e.target.closest("tr[data-id]");if(!tr)return;const id=tr.dataset.id,key=e.target.matches("input");done.get(id)===cs?done.delete(id):done.set(id,cs);
  const s=$("lines").parentElement,y=s.scrollTop,x=s.scrollLeft;lines();s.scrollTop=y;s.scrollLeft=x;if(key)[...$("lines").querySelectorAll("tr[data-id]")].find(r=>r.dataset.id===id)?.querySelector("input").focus({preventScroll:true})});
 addEventListener("beforeunload",e=>{if(done.size&&!demo)e.preventDefault()});
+const fill=parts=>$("tpl").textContent.replaceAll("<\\/script","</"+"script").replace(/@(TITLE|META|DATA)@/g,(_,k)=>parts[k]);
 function html(){const J=o=>JSON.stringify(o).replace(/</g,"\\u003c").replace(/\u2028|\u2029/g," "),t=$("title").value.trim()||"KET 발주 보고";
- const w=r=>/ERP/.test(r.st1)?r.st1:/ERP/.test(r.st2)?r.st2:(r.h1&&r.x1)||(r.h2&&r.x2)?"덜 발주함":"";
+ if(solo){const all=FACS.flatMap(f=>po[f]||[]),L=solo.labels;return fill({TITLE:esc(t),META:J({title:t,date:today(),only:1,l:L,w:[],g:[],n:L.map((_,i)=>all.filter(o=>solo.month(o)===i).length),due:L.map((_,i)=>[...new Set(all.filter(o=>solo.month(o)===i).map(o=>day(o.due)))].sort().join(", ")),none:FACS.filter(f=>!po[f])}),DATA:J(solo.rows.map(r=>[r.fac,r.code,r.name,r.qty,r.lines]))})}
+ const w1=(st,h,x)=>/^ERP/.test(st)?st:h&&x?"덜 발주함":!h&&orders&&/ERP/.test(st)?st:"",w=r=>w1(r.st1,r.h1,r.x1)||w1(r.st2,r.h2,r.x2),two=out.two&&(!!orders||out.any[1]);
  const nl=k=>FACS.reduce((a,f)=>a+(out.has(f,k)?[...out.po.step].filter(([o,s])=>s===k&&o.fac===f&&!out.po.unknown.includes(o)).length:picked(k,f).length),0);
- const parts={TITLE:esc(t),META:J({title:t,date:today(),l:out.labels,p1:out.ranges[0],p2:out.two?out.ranges[1]:"",n:[nl(1),nl(2)],h:Object.fromEntries([...new Set(out.rows.map(r=>r.fac))].map(f=>[f,[+out.has(f,1),+out.has(f,2)]])),w:need.etd.map(e=>e.name),g:out.group}),DATA:J(out.rows.map(r=>[r.fac,r.code,r.name,r.need,r.bal,r.stock,r.gi1+r.gi2,r.s1,r.s2,r.v1,r.v2,w(r),r.p1,r.p2,r.h1||r.h2?(r.h1?r.x1:0)+(r.h2?r.x2:0)||r.s1+r.s2:r.s1+r.s2]))};
- return $("tpl").textContent.replaceAll("<\\/script","</"+"script").replace(/@(TITLE|META|DATA)@/g,(_,k)=>parts[k])}
+ const parts={TITLE:esc(t),META:J({title:t,date:today(),l:out.labels,p1:out.ranges[0],p2:two?out.ranges[1]:"",noerp:orders?0:1,n:[nl(1),nl(2)],h:Object.fromEntries([...new Set(out.rows.map(r=>r.fac))].map(f=>[f,[+out.has(f,1),+out.has(f,2)]])),w:need.etd.map(e=>e.name),g:out.group}),DATA:J(out.rows.map(r=>[r.fac,r.code,r.name,r.need,r.bal,r.stock,r.gi1+r.gi2,r.s1,r.s2,r.v1,r.v2,w(r),r.p1,r.p2,r.h1||r.h2?(r.h1?r.x1:0)+(r.h2?r.x2:0)||r.s1+r.s2:r.s1+r.s2]))};
+ return fill(parts)}
 function report(){$("rep").srcdoc=html()}
 const fname=()=>($("title").value.trim()||"KET 발주 보고").replace(/[\\/:*?"<>|]/g,"_").replace(/\s+/g,"_");
 function save(b,n){const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download=n;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
 function xlsx(sheets,n){const wb=XS.utils.book_new();for(const{aoa,widths,name,dates=[]}of sheets){const ws=XS.utils.aoa_to_sheet(aoa),last=aoa.length-1;ws["!cols"]=widths.map(wch=>({wch}));
-  for(const a in ws){if(a[0]==="!")continue;const{r,c}=XS.utils.decode_cell(a),h=String(aoa[0][c]),x=ws[a];x.s={font:{bold:r===0||r===last}};const v=/발주(수량|완료|예정|계획)/.test(h)&&/\d(월|차)/.test(h)?(h.startsWith(out.labels[0])?"E3ECFB":"DDF2E6"):r===0?"E9E7F0":"";if(v)x.s.fill={patternType:"solid",fgColor:{rgb:v}};if(x.t==="n")x.z=x.s.numFmt=dates.includes(c)?"yyyy-mm-dd":"#,##0"}
+  for(const a in ws){if(a[0]==="!")continue;const{r,c}=XS.utils.decode_cell(a),h=String(aoa[0][c]),x=ws[a];x.s={font:{bold:r===0||r===last}};const v=/발주(수량|완료|예정|계획)/.test(h)&&/\d(월|차)/.test(h)?(h.startsWith((out||solo).labels[0])?"E3ECFB":"DDF2E6"):r===0?"E9E7F0":"";if(v)x.s.fill={patternType:"solid",fgColor:{rgb:v}};if(x.t==="n")x.z=x.s.numFmt=dates.includes(c)?"yyyy-mm-dd":"#,##0"}
   XS.utils.book_append_sheet(wb,ws,name)}save(new Blob([XS.write(wb,{type:"array",bookType:"xlsx"})]),n)}
 $("hsave").onclick=()=>save(new Blob([html()],{type:"text/html;charset=utf-8"}),fname()+".html");
-$("xsave").onclick=()=>{const L=out.labels,ks=out.two?[1,2]:[1],anyPo=out.any[0]||out.any[1];
- const cols=ks.flatMap(k=>{const l=L[k-1],h=r=>r["h"+k];return out.any[k-1]?[[l+" 발주계획",r=>r["p"+k]],[l+" 발주완료",r=>h(r)?r["a"+k]:null],[l+" 완료-계획",r=>h(r)?r["a"+k]-r["p"+k]:null],[l+" 발주 후 부족",r=>h(r)?r["x"+k]:null]]:[[l+(anyPo?" 발주예정":" 발주수량"),r=>r["o"+k]]]});
+const poSheet=(l)=>({name:"발주완료 내역",aoa:[["차수","공장","품목명","M코드","납기일자","수량","발주상태","구매요청번호"],...l.map(([t,o])=>[t,o.fac,o.name,o.code,o.due>90000?null:o.due,o.qty,o.st,o.pr]),["합계","","","",null,l.reduce((a,[,o])=>a+o.qty,0),"",""]],widths:[9,7,26,16,13,13,11,18],dates:[4]});
+$("xsave").onclick=()=>{if(solo){const{labels:L,rows}=solo,all=FACS.flatMap(f=>po[f]||[]),many=L.length>1,h=["Fac","ITEM CD","ITEM NM",...L.map(l=>l+" 발주완료"),...(many?["합계"]:[]),"발주 줄 수"],b=rows.map(r=>[r.fac,r.code,r.name,...r.qty,...(many?[r.qty.reduce((a,v)=>a+v,0)]:[]),r.lines]);
+  const f=FACS.filter(x=>po[x]),tl=[["공장",...L.map(l=>l+" 발주완료"),"발주 줄 수"],...f.map(x=>[x,...L.map((_,i)=>rows.filter(r=>r.fac===x).reduce((a,r)=>a+r.qty[i],0)),po[x].length])];tl.push(["합계",...tl[0].slice(1).map((_,i)=>tl.slice(1).reduce((a,r)=>a+r[i+1],0))]);
+  return xlsx([{name:"공장별 합계",aoa:tl,widths:[8,...tl[0].slice(1).map(()=>16)]},{name:"발주 보고",aoa:[h,...b,["합계","","",...h.slice(3).map((_,i)=>b.reduce((a,r)=>a+r[i+3],0))]],widths:[6,14,30,...h.slice(3).map(()=>15)]},poSheet(all.map(o=>[L[solo.month(o)],o]))],fname()+".xlsx")}
+ const L=out.labels,ks=out.two&&(orders||out.any[1])?[1,2]:[1],anyPo=out.any[0]||out.any[1];
+ const cols=ks.flatMap(k=>{const l=L[k-1],h=r=>r["h"+k];return out.any[k-1]?[...(orders?[[l+" 발주계획",r=>r["p"+k]]]:[]),[l+" 발주완료",r=>h(r)?r["a"+k]:null],...(orders?[[l+" 완료-계획",r=>h(r)&&r["p"+k]!==null?r["a"+k]-r["p"+k]:null]]:[]),[l+" 발주 후 부족",r=>h(r)?r["x"+k]:null]]:[[l+(anyPo?" 발주예정":" 발주수량"),r=>r["o"+k]]]});
  const h=["Fac","ITEM CD","ITEM NM",...need.etd.map(e=>e.name),"SUM","BALANCE","STOCK",...need.gi.map(g=>g.name),...cols.map(c=>c[0])];
  const b=out.rows.map(r=>[r.fac,r.code,r.name,...r.need,r.need.reduce((a,v)=>a+v,0),r.bal,r.stock,...r.gi,...cols.map(c=>c[1](r))]);
  const sheets=[{name:"발주 보고",aoa:[h,...b,["합계","","",...h.slice(3).map((_,i)=>b.reduce((a,r)=>a+(r[i+3]||0),0))]],widths:[6,14,30,...h.slice(3).map(()=>15)]}];
- if(anyPo){const l=[...out.po.step].map(([o,k])=>[L[k-1],o.fac,o.name,o.code,o.due>90000?null:o.due,o.qty,o.st,o.pr]);sheets.push({name:"발주완료 내역",aoa:[["차수","공장","품목명","M코드","납기일자","수량","발주상태","구매요청번호"],...l,["합계","","","",null,l.reduce((a,r)=>a+r[5],0),"",""]],widths:[7,7,26,16,13,13,11,18],dates:[4]})}
+ if(anyPo)sheets.push(poSheet([...out.po.step].map(([o,k])=>[L[k-1],o])));
  xlsx(sheets,fname()+".xlsx")};
 $("xcheck").onclick=()=>{const wb=XS.utils.book_new(),col=["","CFDFF8","C6EAD5"],bd={style:"thin",color:{rgb:"D9D6D0"}},border={top:bd,bottom:bd,left:bd,right:bd};
  for(const f of FACS){if(!slot[f])continue;const os=slot[f],head=os.head,n=head.length,ws=XS.utils.aoa_to_sheet([[...head,"발주"],...os.map(o=>[...Array.from({length:n},(_,i)=>o.raw[i]??null),out.pick.has(o)?out.labels[out.pick.get(o)-1]:""])]);
@@ -261,7 +278,7 @@ $("xcheck").onclick=()=>{const wb=XS.utils.book_new(),col=["","CFDFF8","C6EAD5"]
   ws["!cols"]=[...head.map(h=>({wch:/품목명|거래처명/.test(h)?28:/번호|코드/.test(h)?17:/일자|수량/.test(h)?12:8})),{wch:8}];ws["!autofilter"]={ref:XS.utils.encode_range({s:{r:0,c:0},e:{r:os.length,c:n}})};XS.utils.book_append_sheet(wb,ws,f)}
  save(new Blob([XS.write(wb,{type:"array",bookType:"xlsx"})]),"ERP_발주할_줄_색상표시.xlsx")};
 $("copy").onclick=async()=>{const t=[HEAD,...curLines().map(lineRow)].map(r=>r.join("\t")).join("\n");let ok=true;try{await navigator.clipboard.writeText(t)}catch(e){ok=false}$("copy").textContent=ok?"복사했습니다":"복사하지 못했습니다";setTimeout(()=>$("copy").textContent="표 복사",1800)};
-$("title").onchange=report;
+$("title").onchange=()=>{if(out||solo)report()};
 for(const i of["q","fac","show"])$(i).oninput=()=>items();
 for(const i of["a0","a1","b0","b1"])$(i).onchange=()=>{const h=Object.keys(manual).length;manual={};say("msg",h?"기간이 바뀌어 직접 입력한 수량을 지웠습니다.":"","mute");run()};
 $("clear").onclick=()=>{manual={};run()};
@@ -270,7 +287,7 @@ $("items").addEventListener("change",e=>{const x=e.target;if(!x.dataset.k)return
  const m=manual[k]||[null,null];m[i]=v===""?null:+v;if(m[0]===null&&m[1]===null)delete manual[k];else manual[k]=m;
  const s=$("items").parentElement,y=s.scrollTop,z=s.scrollLeft;run();s.scrollTop=y;s.scrollLeft=z;const nx=[...$("items").querySelectorAll("input")].find(n=>n.dataset.k===k&&+n.dataset.i===i);nx?.focus({preventScroll:true})});
 document.querySelector("nav").onclick=e=>{const v=e.target.dataset.v;if(v)go(v)};
-function go(v){view=v;for(const b of document.querySelectorAll("nav button")){const on=b.dataset.v===v;b.setAttribute("aria-selected",on);$("v-"+b.dataset.v).hidden=!on}if(v==="report"&&out)report()}
+function go(v){view=v;for(const b of document.querySelectorAll("nav button")){const on=b.dataset.v===v;b.setAttribute("aria-selected",on);$("v-"+b.dataset.v).hidden=!on}if(v==="report"&&(out||solo))report()}
 $("fNeed").onchange=e=>onNeed(e.target.files);
 $("slots").innerHTML=FACS.map(f=>`<div class="drop" id="d${f}"><b>${f}</b><input type="file" id="f${f}" multiple accept=".xlsx,.xls,.xlsm" aria-label="${f} ERP 수주 엑셀"><p id="m${f}" role="status"></p></div>`).join("");
 $("poslots").innerHTML=FACS.map(f=>`<p id="w${f}" class="tools" style="margin:8px 0 0" hidden><span id="p${f}" class="ok"></span><button id="x${f}">${f} 내역 지우기</button></p>`).join("");

@@ -124,6 +124,19 @@
     return { actual, step, outside, unknown, same: !mode && !!p2 && e1 === e2 };
   }
 
+  // 발주 내역만으로 만드는 보고 자료. 납기 달마다 품목별로 합침
+  function poOnly(po) {
+    const ym = o => o.due > 90000 ? "9999-99" : new Date((o.due - 25569) * 864e5).toISOString().slice(0, 7);
+    const months = [...new Set(po.map(ym))].sort(), years = new Set(months.map(m => m.slice(0, 4)).filter(y => y !== "9999")), by = new Map();
+    const labels = months.map(m => m === "9999-99" ? "납기 없음" : (years.size > 1 ? m.slice(0, 4) + "년 " : "") + +m.slice(5) + "월");
+    for (const o of po) {
+      if (!by.has(o.key)) by.set(o.key, { fac: o.fac, code: o.code, name: o.name, qty: months.map(() => 0), lines: 0 });
+      const r = by.get(o.key); r.qty[months.indexOf(ym(o))] += o.qty; r.lines++;
+    }
+    const rows = [...by.values()].sort((a, b) => a.fac.localeCompare(b.fac) || a.name.localeCompare(b.name));
+    return { labels, rows, month: o => months.indexOf(ym(o)) };
+  }
+
   // actual: {key: [[1차에 발주한 수량들], [2차에 발주한 수량들]]}. 이미 발주한 줄은 다시 고르지 않음
   // manual: {key: [1차 수량 또는 null, 2차 수량 또는 null]}
   function compute(need, orders, p1, p2, manual = {}, actual = {}) {
@@ -156,7 +169,7 @@
       const take = (t, step) => { let x = 0; for (const o of list) { if (x >= t) break; if (pick.has(o)) continue; x += o.qty; pick.set(o, step); } return x; };
       const o1 = a1 + take(t1 - a1, 1), carry = Math.min(s2, Math.max(0, o1 - s1));
       const t2 = p2 ? (man[1] ?? s2 - carry) : 0, o2 = a2 + take(t2 - a2, 2);
-      const st = (t, av, o, a) => { const x = state(t, av, o, it.fac); return !a || /^ERP/.test(x) ? x : a >= t ? "발주 완료" : "일부 발주"; };
+      const st = (t, av, o, a) => { const x = state(t, av, o, it.fac); return !a || (/^ERP/.test(x) && facs.has(it.fac)) ? x : a >= t ? "발주 완료" : "일부 발주"; };
       return { ...it, n1, n2, gi1: g1, gi2: g2, s1, s2, carry, t1, t2, o1, o2, a1, a2, avail, st1: st(t1, avail, o1, a1), st2: st(t2, avail - o1, o2, a2) };
     });
     const whole = etd[p1[0]].month === etd[p1[1]].month && (!p2 || (etd[p2[0]].month === etd[p2[1]].month && etd[p2[0]].month !== etd[p1[0]].month));
@@ -166,6 +179,6 @@
       outEtd: etd.filter((_, i) => !group[i]).map(e => e.name), outGi: gi.filter((_, i) => !giGroup[i]).map(g => g.name), skippedFirst: p1[0] > 0,
     };
   }
-  const api = { parseNeed, parseErp, parsePo, splitPo, autoPeriods, checkPeriods, compute };
+  const api = { parseNeed, parseErp, parsePo, splitPo, poOnly, autoPeriods, checkPeriods, compute };
   if (typeof module !== "undefined") module.exports = api; else root.KET = api;
 })(this);
