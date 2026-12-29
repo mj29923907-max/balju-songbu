@@ -28,7 +28,8 @@ td input{width:7.2em;min-height:34px;text-align:right;background:var(--yel);padd
 .seg{display:inline-flex;border:1px solid var(--rule);border-radius:6px;overflow:hidden}.seg button{border:0;border-radius:0;min-width:64px;font-size:16px}.seg button+button{border-left:1px solid var(--rule)}.seg button[aria-pressed=true]{background:#dfe7f6;color:#36415c}
 label.chk{display:flex;gap:8px;align-items:center;min-height:44px;font-weight:600}label.chk input,#lines input{width:20px;height:20px;min-height:0;accent-color:#7f9bd0;margin:0}
 .prog{display:flex;flex-wrap:wrap;gap:8px 40px;margin-bottom:12px}.prog span{display:block;color:var(--mute);font-size:15px}.prog b{font-size:26px;line-height:1.2;font-variant-numeric:tabular-nums}
-#lines tr.pk{cursor:pointer}#lines tr.pk:hover td{background:var(--janb)}#lines tr.done td{background:var(--febb);color:var(--feb)}#lines tr.no td{color:#8a8e98}
+.key{display:flex;flex-wrap:wrap;gap:6px 20px;font-weight:600}.key i{display:inline-block;width:20px;height:20px;border-radius:4px;border:1px solid var(--rule);vertical-align:-4px;margin-right:7px}
+#lines tr.s1 td,.key .s1{background:#cfdff8}#lines tr.s2 td,.key .s2{background:#c6ead5}#lines tr.pk{cursor:pointer}#lines tr.pk:hover td{filter:brightness(.96)}#lines tr.done td{color:#6b7280;text-decoration:line-through}#lines tr.done td:first-child,#lines tr.done small{text-decoration:none}#lines tr.no td{color:#7b7f89}
 iframe{width:100%;height:85vh;border:1px solid var(--rule);border-radius:8px;margin-top:4px}
 </style></head><body>
 <header class="band"><h1>KET 발주 계산기</h1><p>필요수량과 공장별 ERP 수주 엑셀을 넣으면 추가발주수량, ERP에서 클릭할 줄, 발주 보고가 나옵니다.</p>
@@ -50,15 +51,17 @@ iframe{width:100%;height:85vh;border:1px solid var(--rule);border-radius:8px;mar
 <section id="v-items" role="tabpanel" aria-labelledby="tab-items"><div class="tools"><input type="search" id="q" placeholder="품목명 또는 M코드 검색" aria-label="품목 검색"><select id="fac" aria-label="공장"></select><select id="show" aria-label="품목 구분"><option value="1">부족한 품목</option><option value="2">확인 필요</option><option value="">전체 품목</option></select><button id="clear">직접 입력 지우기</button></div>
 <p class="mute">다른 수량으로 발주하려면 노란 칸에 입력하세요. 0은 발주 안 함입니다. <span id="cnt"></span></p><div class="scroll"><table id="items"></table></div></section>
 <section id="v-check" role="tabpanel" aria-labelledby="tab-check" hidden>
-<div class="tools"><span class="seg" id="cfac" role="group" aria-label="공장"></span><span class="seg" id="step" role="group" aria-label="차수"></span><label class="chk"><input type="checkbox" id="all">클릭 안 할 줄도 보기</label><button id="copy">표 복사</button><button id="xcheck">엑셀로 저장</button></div>
+<div class="tools"><span class="seg" id="cfac" role="group" aria-label="공장"></span><span class="seg" id="step" role="group" aria-label="차수"></span><label class="chk"><input type="checkbox" id="only">발주할 줄만 보기</label><button id="xcheck">색칠한 엑셀 저장</button><button id="copy">표 복사</button></div>
 <div class="prog"><div><span>클릭한 줄</span><b id="pn"></b></div><div><span>ERP에 나와야 할 합계</span><b id="ps"></b></div><div><span>남은 수량</span><b id="pr"></b></div></div>
 <p id="stale" class="note" hidden></p>
+<p class="key" id="key"></p>
 <p class="mute">ERP에서 클릭한 줄을 여기서도 누르면 완료로 표시되고 합계가 올라갑니다. 1차를 발주한 뒤 ERP 목록을 다시 넣지 말고, 이 목록으로 2차까지 발주하세요. 다시 넣으면 중복 발주가 될 수 있습니다.</p>
 <div class="scroll"><table id="lines"></table></div></section>
 <section id="v-report" role="tabpanel" aria-labelledby="tab-report" hidden><div class="tools"><input id="title" value="KET 발주 보고" aria-label="보고 제목" style="flex:1 1 220px"><button id="hsave">보고 HTML 저장</button><button id="xsave">보고 엑셀 저장</button></div><iframe id="rep" title="발주 보고 미리보기"></iframe></section>
 </div>
 </main>
-<script src="xlsx.full.min.js"></script><script src="calc.js"></script>
+<!-- 저장용(색상 지원)을 먼저 불러 XS로 옮기고, 읽기용을 XLSX로 둠 -->
+<script src="xlsx-style.min.js"></script><script>window.XS=XLSX</script><script src="xlsx.full.min.js"></script><script src="calc.js"></script>
 <script type="text/plain" id="tpl"><!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>@TITLE@</title>
@@ -149,15 +152,15 @@ function setNeed(n,label){need=n;names.need=label;const had=Object.keys(manual).
 const leave=()=>{if(!demo)return;demo=false;need=orders=null;slot={};done.clear();manual={};say("mNeed","");for(const f of FACS)say("m"+f,"");$("title").value="KET 발주 보고"};
 async function onNeed(fs){const f=fs[0];if(!f)return;leave();try{setNeed(KET.parseNeed(await read(f)),f.name)}catch(e){need=null;say("mNeed",e.message||"파일을 읽지 못했습니다.","err")}run()}
 // 파일은 넣은 칸이 아니라 안에 든 거래처코드의 공장으로 들어감
-async function onErp(fs,at){if(!fs.length)return;leave();const notes=[];
+async function onErp(fs,at){if(!fs.length)return;leave();const notes=[];let last="";
  for(const f of fs)try{const by={},seen=new Set();let dup=0,etc=0;
-  for(const o of KET.parseErp(await read(f))){const k=o.so+"|"+o.seq;if(o.seq&&seen.has(k)){dup++;continue}seen.add(k);o.id=o.seq?k:k+"#"+seen.size+"/"+o.no;if(!FACS.includes(o.fac)){etc++;continue}(by[o.fac]??=[]).push(o)}
+  const all=KET.parseErp(await read(f));for(const o of all){const k=o.so+"|"+o.seq;if(o.seq&&seen.has(k)){dup++;continue}seen.add(k);o.id=o.seq?k:k+"#"+seen.size+"/"+o.no;if(!FACS.includes(o.fac)){etc++;continue}(by[o.fac]??=[]).push(o)}
   const got=Object.keys(by).sort();if(!got.length)throw new Error("F1, F2, F5 수주가 없습니다. 거래처코드를 확인하세요.");
-  for(const x of got){if(slot[x])for(const o of slot[x])done.delete(o.id);slot[x]=by[x];say("m"+x,`${f.name}: 수주 ${N(by[x].length)}줄`,"ok")}
-  if(got.length>1)notes.push(`${f.name}에 ${got.join(", ")}가 함께 있어 각 공장 칸에 나눠 넣었습니다.`);else if(got[0]!==at)notes.push(`${f.name}은 ${got[0]} 목록이라 ${got[0]} 칸에 넣었습니다.`);
+  for(const x of got){if(slot[x])for(const o of slot[x])done.delete(o.id);slot[x]=by[x];slot[x].head=all.head;say("m"+x,`${f.name}: 수주 ${N(by[x].length)}줄`,"ok")}
+  last=got[0];if(got.length>1)notes.push(`${f.name}에 ${got.join(", ")}가 함께 있어 각 공장 칸에 나눠 넣었습니다.`);else if(got[0]!==at)notes.push(`${f.name}은 ${got[0]} 목록이라 ${got[0]} 칸에 넣었습니다.`);
   if(dup)notes.push(`겹치는 ${dup}줄은 뺐습니다.`);if(etc)notes.push(`F1, F2, F5가 아닌 ${etc}줄은 뺐습니다.`);
  }catch(e){say("m"+at,`${f.name}: ${e.message||"파일을 읽지 못했습니다."}`,"err");if(slot[at]){for(const o of slot[at])done.delete(o.id);delete slot[at]}}
- orders=FACS.flatMap(x=>slot[x]||[]);if(!orders.length)orders=null;if(orders&&!slot[cf])cf=FACS.find(x=>slot[x]);say("msg",notes.join(" "),"mute");run()}
+ orders=FACS.flatMap(x=>slot[x]||[]);if(!orders.length)orders=null;if(last){cf=last;cs=1}else if(orders&&!slot[cf])cf=FACS.find(x=>slot[x]);say("msg",notes.join(" "),"mute");run();if(last&&out)go("check")}
 const per=()=>{const v=i=>$(i).value===""?null:+$(i).value;return[[v("a0"),v("a1")],v("b0")===null&&v("b1")===null?null:[v("b0"),v("b1")]]};
 function run(){out=null;$("res").hidden=true;if(!need){if(orders)say("msg","KET 필요수량 엑셀을 넣으면 결과가 나옵니다.","mute");return}
  if(!orders){say("msg","공장별 ERP 수주 목록을 넣으면 결과가 나옵니다.","mute");return}
@@ -188,14 +191,15 @@ function lines(){const L=out.labels,byKey=new Map(out.rows.map(r=>[r.key,r])),ls
  $("cfac").innerHTML=FACS.map(f=>`<button data-f="${f}" aria-pressed="${f===cf}"${slot[f]?"":" disabled"}>${f}${slot[f]?` (${nn(f,cs)})`:" 목록 없음"}</button>`).join("");
  $("step").innerHTML=[1,...(out.two?[2]:[])].map(k=>`<button data-s="${k}" aria-pressed="${k===cs}">${L[k-1]} (${nn(cf,k)})</button>`).join("");
  $("pn").textContent=`${N(dn.length)} / ${N(ls.length)}줄`;$("ps").textContent=`${N(d)} / ${N(s)}`;$("pr").textContent=ls.length&&d===s?"모두 클릭함":N(s-d);
+ $("key").innerHTML=`<span><i class="s1"></i>${L[0]} 발주</span>${out.two?`<span><i class="s2"></i>${L[1]} 발주</span>`:""}<span><i></i>발주 안 함</span>`;
  const lost=orders.filter(o=>done.has(o.id)&&done.get(o.id)!==out.pick.get(o));$("stale").hidden=!lost.length;$("stale").innerHTML=lost.length?esc(`이미 클릭했다고 표시한 줄 중 ${lost.length}개가 다시 계산하면서 빠지거나 다른 차수로 옮겨졌습니다. ERP에서 클릭을 푸세요: ${lost.slice(0,5).map(o=>`${L[done.get(o.id)-1]} ${o.fac} No ${o.no} ${o.name} ${N(o.qty)}`).join(", ")}${lost.length>5?" 외":""}`)+' <button id="undo">ERP에서 풀었음</button>':"";
  if(lost.length)$("undo").onclick=()=>{for(const o of lost)done.delete(o.id);lines()};
- const show=$("all").checked?orders.filter(o=>o.fac===cf):ls,H=["클릭","No","품목",L[cs-1]+" 추가발주","수주수량","수주일자","납기일자","수주번호","순번"];
+ const show=$("only").checked?ls:orders.filter(o=>o.fac===cf),H=["발주","No","품목",L[cs-1]+" 추가발주","수주수량","수주일자","납기일자","수주번호","순번"];
  $("lines").innerHTML="<thead><tr>"+H.map((h,i)=>`<th class="${i===3||i===4?"":"l"}">${h}</th>`).join("")+"</tr></thead><tbody>"+show.map(o=>{const k=out.pick.get(o),on=k===cs,r=byKey.get(o.key),z=done.get(o.id)===cs;
-  return `<tr class="${on?"pk"+(z?" done":""):"no"}"${on?` data-id="${esc(o.id)}"`:""}><td class="l">${on?`<input type="checkbox"${z?" checked":""} aria-label="${esc(o.name)} ${N(o.qty)} 클릭함">`:k?L[k-1]:""}</td><td class="l">${esc(o.no)}</td><td class="l">${esc(o.name)}<small>${esc(o.code)}</small></td><td>${on&&r?F(cs===1?r.t1:r.t2):""}</td><td><b>${N(o.qty)}</b></td><td class="l">${day(o.date)}</td><td class="l">${day(o.due)}</td><td class="l">${esc(o.so)}</td><td class="l">${esc(o.seq)}</td></tr>`}).join("")+"</tbody>"}
+  return `<tr class="${k?"s"+k:"no"}${on?" pk":""}${k&&done.get(o.id)===k?" done":""}"${on?` data-id="${esc(o.id)}"`:""}><td class="l">${on?`<input type="checkbox"${z?" checked":""} aria-label="${esc(o.name)} ${N(o.qty)} 클릭함"> <b>${L[k-1]}</b>`:k?`<b>${L[k-1]}</b>`:""}</td><td class="l">${esc(o.no)}</td><td class="l">${esc(o.name)}<small>${esc(o.code)}</small></td><td>${on&&r?F(cs===1?r.t1:r.t2):""}</td><td><b>${N(o.qty)}</b></td><td class="l">${day(o.date)}</td><td class="l">${day(o.due)}</td><td class="l">${esc(o.so)}</td><td class="l">${esc(o.seq)}</td></tr>`}).join("")+"</tbody>"}
 $("cfac").onclick=e=>{const f=e.target.closest("button")?.dataset.f;if(f){cf=f;lines();$("lines").parentElement.scrollTop=0}};
 $("step").onclick=e=>{const k=e.target.closest("button")?.dataset.s;if(k){cs=+k;lines();$("lines").parentElement.scrollTop=0}};
-$("all").onchange=()=>lines();
+$("only").onchange=()=>lines();
 $("lines").addEventListener("click",e=>{const tr=e.target.closest("tr[data-id]");if(!tr)return;const id=tr.dataset.id,key=e.target.matches("input");done.get(id)===cs?done.delete(id):done.set(id,cs);
  const s=$("lines").parentElement,y=s.scrollTop,x=s.scrollLeft;lines();s.scrollTop=y;s.scrollLeft=x;if(key)[...$("lines").querySelectorAll("tr[data-id]")].find(r=>r.dataset.id===id)?.querySelector("input").focus({preventScroll:true})});
 addEventListener("beforeunload",e=>{if(done.size&&!demo)e.preventDefault()});
@@ -210,7 +214,13 @@ function xlsx(aoa,widths,n,sheet){const ws=XLSX.utils.aoa_to_sheet(aoa);ws["!col
 $("hsave").onclick=()=>save(new Blob([html()],{type:"text/html;charset=utf-8"}),fname()+".html");
 $("xsave").onclick=()=>{const L=out.labels,two=out.two,h=["Fac","ITEM CD","ITEM NM",...need.etd.map(e=>e.name),"SUM","BALANCE","STOCK",...need.gi.map(g=>g.name),L[0]+" 발주수량",...(two?[L[1]+" 발주수량"]:[])];
  const b=out.rows.map(r=>[r.fac,r.code,r.name,...r.need,r.need.reduce((a,v)=>a+v,0),r.bal,r.stock,...r.gi,r.o1,...(two?[r.o2]:[])]);xlsx([h,...b,["합계","","",...h.slice(3).map((_,i)=>b.reduce((a,r)=>a+r[i+3],0))]],[6,14,30,...h.slice(3).map(()=>14)],fname()+".xlsx","발주 보고")};
-$("xcheck").onclick=()=>{const ls=curLines();xlsx([HEAD,...ls.map(lineRow)],[7,7,7,26,14,12,12,12,18,9],`ERP_클릭할_줄_${cf}_${out.labels[cs-1]}.xlsx`,"ERP 체크")};
+$("xcheck").onclick=()=>{const wb=XS.utils.book_new(),col=["","CFDFF8","C6EAD5"],bd={style:"thin",color:{rgb:"D9D6D0"}},border={top:bd,bottom:bd,left:bd,right:bd};
+ for(const f of FACS){if(!slot[f])continue;const os=slot[f],head=os.head,n=head.length,ws=XS.utils.aoa_to_sheet([[...head,"발주"],...os.map(o=>[...Array.from({length:n},(_,i)=>o.raw[i]??null),out.pick.has(o)?out.labels[out.pick.get(o)-1]:""])]);
+  const at=(r,c)=>{const a=XS.utils.encode_cell({r,c});return ws[a]??={t:"s",v:""}},isDate=head.map(h=>/일자/.test(h)),isQty=head.map(h=>/수량/.test(h));
+  for(let c=0;c<=n;c++)at(0,c).s={font:{bold:true},fill:{patternType:"solid",fgColor:{rgb:"E9E7F0"}},border};
+  os.forEach((o,r)=>{const k=out.pick.get(o)||0;for(let c=0;c<=n;c++){const x=at(r+1,c);x.s={border,font:{bold:!!k&&(c===n||isQty[c])}};if(k)x.s.fill={patternType:"solid",fgColor:{rgb:col[k]}};if(x.t==="n"&&isDate[c])x.z=x.s.numFmt="yyyy-mm-dd";else if(x.t==="n"&&isQty[c])x.z=x.s.numFmt="#,##0"}});
+  ws["!cols"]=[...head.map(h=>({wch:/품목명|거래처명/.test(h)?28:/번호|코드/.test(h)?17:/일자|수량/.test(h)?12:8})),{wch:8}];ws["!autofilter"]={ref:XS.utils.encode_range({s:{r:0,c:0},e:{r:os.length,c:n}})};XS.utils.book_append_sheet(wb,ws,f)}
+ save(new Blob([XS.write(wb,{type:"array",bookType:"xlsx"})]),"ERP_발주할_줄_색상표시.xlsx")};
 $("copy").onclick=async()=>{const t=[HEAD,...curLines().map(lineRow)].map(r=>r.join("\t")).join("\n");let ok=true;try{await navigator.clipboard.writeText(t)}catch(e){ok=false}$("copy").textContent=ok?"복사했습니다":"복사하지 못했습니다";setTimeout(()=>$("copy").textContent="표 복사",1800)};
 $("title").onchange=report;
 for(const i of["q","fac","show"])$(i).oninput=()=>items();
@@ -230,6 +240,6 @@ addEventListener("dragover",e=>e.preventDefault());addEventListener("drop",e=>e.
 $("demo").onclick=()=>{const E=["ETD 01-JAN-27","ETD 15-JAN-27","ETD 29-JAN-27","ETD 12-FEB-27","ETD 26-FEB-27"],d=(y,m,x)=>Date.UTC(y,m-1,x)/864e5+25569;
  const nr=[["Fac","ITEM CD","MAKER","ITEM NM",...E,"SUM","BALANCE","STOCK","1월 기발주","2월 기발주"],["F1","예시-001","KET","가짜 하우징 A",3000,2000,4000,3000,1000,null,12000,1000,3000,0],["F1","예시-002","KET","가짜 터미널 B",0,5000,5000,8000,0,null,20000,0,12000,0],["F2","예시-003","KET","가짜 하우징 C",6000,0,2000,0,2000,null,10000,2000,0,0],["F5","예시-004","KET","가짜 커버 D",0,1000,1000,0,0,null,0,0,0,0]];
  const er=[["No","거래처코드","품목명","수주수량","수주일자","납기일자","수주번호","수주순번","거래처품목코드"],[1,"1010","가짜 하우징 A",4000,d(2026,12,1),d(2027,1,22),"예시-A",1,"예시-001"],[2,"1010","가짜 하우징 A",4000,d(2026,12,8),d(2027,2,5),"예시-B",1,"예시-001"],[3,"1010","가짜 터미널 B",8000,d(2026,12,8),d(2027,2,5),"예시-B",2,"예시-002"],[4,"1060","가짜 하우징 C",5000,d(2026,12,1),d(2027,1,8),"예시-C",1,"예시-003"],[5,"1060","가짜 하우징 C",5000,d(2026,12,8),d(2027,1,29),"예시-C",2,"예시-003"],[6,"1150","가짜 커버 E",1000,d(2026,12,8),d(2027,1,29),"예시-D",1,"예시-005"]];
- setNeed(KET.parseNeed([{name:"예시",rows:nr}]),"가짜 예시 자료");slot={};done.clear();for(const o of KET.parseErp([{name:"예시",rows:er}])){o.id=o.so+"|"+o.seq;(slot[o.fac]??=[]).push(o)}orders=FACS.flatMap(f=>slot[f]);for(const f of FACS)say("m"+f,`가짜 예시 자료: 수주 ${slot[f].length}줄`,"ok");$("title").value="KET 발주 보고 (가짜 예시)";demo=true;$("fNeed").value="";run()};
+ setNeed(KET.parseNeed([{name:"예시",rows:nr}]),"가짜 예시 자료");slot={};done.clear();const ex=KET.parseErp([{name:"예시",rows:er}]);for(const o of ex){o.id=o.so+"|"+o.seq;(slot[o.fac]??=[]).push(o)}for(const f of FACS)slot[f].head=ex.head;orders=FACS.flatMap(f=>slot[f]);for(const f of FACS)say("m"+f,`가짜 예시 자료: 수주 ${slot[f].length}줄`,"ok");$("title").value="KET 발주 보고 (가짜 예시)";demo=true;$("fNeed").value="";run()};
 go("items");
 }</script></body></html>

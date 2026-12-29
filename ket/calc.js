@@ -65,9 +65,10 @@
         if (typeof qty !== "number" && !num(qty)) continue;
         if (!so) continue; // 합계 줄
         const cust = str(r[at("거래처코드")]), code = str(r[at("거래처품목코드")]), fac = FACTORY[+cust] || so.slice(0, 2).toUpperCase();
-        out.push({ no: str(r[at("No")]), fac, cust, code, key: fac + "|" + code, name: str(r[at("품목명")]), qty: num(qty), date: serial(r[at("수주일자")]), due: serial(r[at("납기일자")]), so, seq: str(r[at("수주순번")]) });
+        out.push({ no: str(r[at("No")]), fac, cust, code, key: fac + "|" + code, name: str(r[at("품목명")]), qty: num(qty), date: serial(r[at("수주일자")]), due: serial(r[at("납기일자")]), so, seq: str(r[at("수주순번")]), raw: r });
       }
       if (!out.length) throw new Error("ERP 수주 파일에 수주가 없습니다.");
+      out.head = h; // 색칠한 엑셀을 만들 때 원래 열 제목으로 씀
       return out;
     }
     throw new Error("수주수량과 거래처품목코드 제목이 있는 시트를 찾지 못했습니다. ERP 수주 목록인지 확인하세요.");
