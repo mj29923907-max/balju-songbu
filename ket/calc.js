@@ -74,6 +74,28 @@
     throw new Error("수주수량과 거래처품목코드 제목이 있는 시트를 찾지 못했습니다. ERP 수주 목록인지 확인하세요.");
   }
 
+  // 발주한 뒤 ERP에서 받은 발주 내역. 공장 정보가 없어 부르는 쪽에서 공장을 정함
+  function parsePo(sheets) {
+    for (const s of sheets) {
+      const f = headerRow(s.rows, h => h.includes("발주수량") && h.some(x => /^ord item cd$/i.test(x)));
+      if (!f) continue;
+      const [i, h] = f, at = n => h.indexOf(n), cd = h.findIndex(x => /^ord item cd$/i.test(x));
+      if (at("납기일자") < 0) throw new Error("발주 내역 파일에 납기일자 열이 없습니다.");
+      const out = []; let cancel = 0;
+      for (const r of s.rows.slice(i + 1)) {
+        const code = str(r[cd]), qty = num(r[at("발주수량")]);
+        if (!code || !qty) continue; // 합계 줄
+        const st = str(r[at("발주상태")]), pr = str(r[at("구매요청번호")]);
+        if (st.includes("취소")) { cancel++; continue; }
+        out.push({ code, name: str(r[at("품목명")]), qty, due: serial(r[at("납기일자")]), st, pr, id: pr ? pr + "|" + str(r[at("구매요청순번")]) : "" });
+      }
+      if (!out.length) throw new Error("발주 내역 파일에 발주한 줄이 없습니다.");
+      out.cancel = cancel;
+      return out;
+    }
+    throw new Error("발주수량과 Ord Item Cd 제목이 있는 시트를 찾지 못했습니다. ERP 발주 내역인지 확인하세요.");
+  }
+
   const gap = (m, base) => { const d = (m - base + 12) % 12; return d < 6 ? d : -1; }; // 첫 ETD 달과의 차이, 지난 달은 -1
   function autoPeriods(etd) {
     const b = etd[0].month, idx = d => etd.map((e, i) => gap(e.month, b) === d ? i : -1).filter(i => i >= 0);
@@ -87,8 +109,24 @@
     return "";
   }
 
+  // 발주 내역을 납기 달로 1차와 2차에 나눔. mode가 1이나 2면 모두 그 차수로 봄
+  function splitPo(need, p1, p2, po, mode) {
+    const b = need.etd[0].month, end = p => gap(need.etd[p[1]].month, b), e1 = end(p1), e2 = p2 ? end(p2) : -9;
+    const known = new Set(need.items.map(i => i.key)), actual = {}, step = new Map(), outside = [], unknown = [];
+    for (const o of po) {
+      const d = o.due > 90000 ? -1 : gap(new Date((o.due - 25569) * 864e5).getUTCMonth() + 1, b);
+      const k = mode ? (mode === 2 && !p2 ? 0 : mode) : d < 0 ? 0 : d <= e1 ? 1 : d <= e2 ? 2 : 0;
+      if (!k) { outside.push(o); continue; }
+      step.set(o, k);
+      if (!known.has(o.key)) { unknown.push(o); continue; }
+      (actual[o.key] ??= [[], []])[k - 1].push(o.qty);
+    }
+    return { actual, step, outside, unknown, same: !mode && !!p2 && e1 === e2 };
+  }
+
+  // actual: {key: [[1차에 발주한 수량들], [2차에 발주한 수량들]]}. 이미 발주한 줄은 다시 고르지 않음
   // manual: {key: [1차 수량 또는 null, 2차 수량 또는 null]}
-  function compute(need, orders, p1, p2, manual = {}) {
+  function compute(need, orders, p1, p2, manual = {}, actual = {}) {
     const err = checkPeriods(p1, p2);
     if (err) throw new Error(err);
     const { etd, gi, items } = need, b = etd[0].month;
@@ -100,25 +138,34 @@
     const byKey = new Map();
     for (const o of orders) { if (!o.code) continue; if (!byKey.has(o.key)) byKey.set(o.key, []); byKey.get(o.key).push(o); }
     for (const l of byKey.values()) l.sort((x, y) => x.date - y.date || x.due - y.due || 0);
-    const facs = new Set(orders.map(o => o.fac)), pick = new Map();
+    const facs = new Set(orders.map(o => o.fac)), pick = new Map(), got = new Map(), miss = [];
     const state = (t, avail, got, fac) => t <= 0 ? "발주 불필요" : !facs.has(fac) ? "이 공장 ERP 자료 없음" : avail <= 0 ? "ERP 수주 없음" : avail < t ? "ERP 수주 부족" : got === t ? "딱 맞음" : "초과 선택";
     const rows = items.map(it => {
       const n1 = sum(it.need, group, 1), n2 = sum(it.need, group, 2), g1 = sum(it.gi, giGroup, 1), g2 = sum(it.gi, giGroup, 2);
       const s1 = Math.max(0, n1 - it.stock - g1), s2 = p2 ? Math.max(0, n1 + n2 - it.stock - g1 - g2 - s1) : 0;
-      const man = manual[it.key] || [], list = byKey.get(it.key) || [], avail = list.reduce((x, o) => x + o.qty, 0);
-      let k = 0;
-      const take = (t, step) => { let got = 0; while (k < list.length && got < t) { got += list[k].qty; pick.set(list[k], step); k++; } return got; };
-      const t1 = man[0] ?? s1, o1 = take(t1, 1), carry = Math.min(s2, Math.max(0, o1 - s1));
-      const t2 = p2 ? (man[1] ?? s2 - carry) : 0, o2 = take(t2, 2);
-      return { ...it, n1, n2, gi1: g1, gi2: g2, s1, s2, carry, t1, t2, o1, o2, avail, st1: state(t1, avail, o1, it.fac), st2: state(t2, avail - o1, o2, it.fac) };
+      const man = manual[it.key] || [], act = actual[it.key] || [[], []], list = byKey.get(it.key) || [];
+      const t1 = man[0] ?? s1, total = a => a.reduce((x, q) => x + q, 0), a1 = total(act[0]), a2 = total(act[1]);
+      let avail = total(list.map(o => o.qty));
+      // 발주 내역에는 수주번호가 없어 수량이 같은 줄을 찾음. 계획했던 줄을 먼저 봄
+      const planned = new Set();
+      for (let i = 0, x = 0; i < list.length && x < t1; x += list[i++].qty) planned.add(list[i]);
+      act.forEach((qs, i) => qs.forEach(q => {
+        const same = list.filter(o => o.qty === q && !pick.has(o)), o = same.find(o => planned.has(o) === (i === 0)) || same[0];
+        if (o) { pick.set(o, i + 1); got.set(o, i + 1); } else { miss.push({ key: it.key, step: i + 1, qty: q }); avail += q; }
+      }));
+      const take = (t, step) => { let x = 0; for (const o of list) { if (x >= t) break; if (pick.has(o)) continue; x += o.qty; pick.set(o, step); } return x; };
+      const o1 = a1 + take(t1 - a1, 1), carry = Math.min(s2, Math.max(0, o1 - s1));
+      const t2 = p2 ? (man[1] ?? s2 - carry) : 0, o2 = a2 + take(t2 - a2, 2);
+      const st = (t, av, o, a) => { const x = state(t, av, o, it.fac); return !a || /^ERP/.test(x) ? x : a >= t ? "발주 완료" : "일부 발주"; };
+      return { ...it, n1, n2, gi1: g1, gi2: g2, s1, s2, carry, t1, t2, o1, o2, a1, a2, avail, st1: st(t1, avail, o1, a1), st2: st(t2, avail - o1, o2, a2) };
     });
     const whole = etd[p1[0]].month === etd[p1[1]].month && (!p2 || (etd[p2[0]].month === etd[p2[1]].month && etd[p2[0]].month !== etd[p1[0]].month));
     const range = p => p ? `${etd[p[0]].name} ~ ${etd[p[1]].name}` : "";
     return {
-      rows, group, pick, labels: whole ? [etd[p1[0]].month + "월", p2 ? etd[p2[0]].month + "월" : "2차"] : ["1차", "2차"], ranges: [range(p1), range(p2)],
+      rows, group, pick, got, miss, labels: whole ? [etd[p1[0]].month + "월", p2 ? etd[p2[0]].month + "월" : "2차"] : ["1차", "2차"], ranges: [range(p1), range(p2)],
       outEtd: etd.filter((_, i) => !group[i]).map(e => e.name), outGi: gi.filter((_, i) => !giGroup[i]).map(g => g.name), skippedFirst: p1[0] > 0,
     };
   }
-  const api = { parseNeed, parseErp, autoPeriods, checkPeriods, compute };
+  const api = { parseNeed, parseErp, parsePo, splitPo, autoPeriods, checkPeriods, compute };
   if (typeof module !== "undefined") module.exports = api; else root.KET = api;
 })(this);
