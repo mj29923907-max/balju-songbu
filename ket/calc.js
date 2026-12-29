@@ -1,0 +1,123 @@
+// KET 추가발주 계산. 화면과 무관한 순수 계산이라 Node에서도 불러 시험할 수 있습니다.
+(function (root) {
+  const MON = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split(" ");
+  const FACTORY = { 1010: "F1", 1060: "F2", 1150: "F5" };
+  const str = v => String(v ?? "").trim();
+  const num = v => typeof v === "number" ? v : (/^-?[\d,]+(\.\d+)?$/.test(str(v)) ? Number(str(v).replace(/,/g, "")) : 0);
+  // 엑셀 날짜 번호로 통일. 날짜가 없으면 맨 뒤로 보냄
+  function serial(v) {
+    if (typeof v === "number" && v > 0) return v;
+    const m = str(v).match(/^(\d{4})\D(\d{1,2})\D(\d{1,2})/);
+    return m ? Date.UTC(+m[1], m[2] - 1, +m[3]) / 864e5 + 25569 : 99999;
+  }
+  function headerRow(rows, need) {
+    for (let i = 0; i < Math.min(rows.length, 20); i++) {
+      const h = (rows[i] || []).map(x => str(x).replace(/[△▽▲▼]/g, "").replace(/\s+/g, " ").trim());
+      if (need(h)) return [i, h];
+    }
+    return null;
+  }
+
+  // sheets: [{name, rows}] (rows는 2차원 배열)
+  function parseNeed(sheets) {
+    for (const s of sheets) {
+      const f = headerRow(s.rows, h => h.includes("ITEM CD") || (h.some(x => /^item cd$/i.test(x)) && h.some(x => /^ETD/i.test(x))));
+      if (!f) continue;
+      const [i, h] = f, col = re => h.findIndex(x => re.test(x));
+      const cd = col(/^item cd$/i), nm = col(/^item nm$/i), fac = col(/^fac$/i), stock = col(/^stock$/i), bal = col(/^balance$/i);
+      const etd = [], gi = [];
+      h.forEach((x, c) => {
+        if (/^ETD/i.test(x)) etd.push({ c, name: x, month: MON.findIndex(m => x.toUpperCase().includes(m)) + 1 });
+        else if (x.startsWith("기") || x.includes("기발주")) { const m = x.match(/(\d{1,2})\s*월/); gi.push({ c, name: x, month: m ? +m[1] : 0 }); }
+      });
+      if (!etd.length) continue;
+      if (fac < 0 || nm < 0) throw new Error("필요수량 파일에서 Fac 또는 ITEM NM 열을 찾지 못했습니다.");
+      if (stock < 0) throw new Error("필요수량 파일에서 STOCK 열을 찾지 못했습니다.");
+      if (!gi.length) throw new Error("필요수량 파일에서 기발주 열을 찾지 못했습니다. 제목이 '1월 기발주' 또는 '기 1월'인지 확인하세요.");
+      const bad = etd.find(e => !e.month);
+      if (bad) throw new Error(`"${bad.name}" 제목에서 달을 읽지 못했습니다.`);
+      const items = [], seen = new Set(), dup = [];
+      for (const r of s.rows.slice(i + 1)) {
+        const code = str(r[cd]), fc = str(r[fac]).toUpperCase();
+        if (!code || !fc) continue;
+        const key = fc + "|" + code;
+        if (seen.has(key)) dup.push(key);
+        seen.add(key);
+        items.push({ key, fac: fc, code, name: str(r[nm]).replace(/\s*\(KET\)\s*/g, " ").trim(), need: etd.map(e => num(r[e.c])), stock: num(r[stock]), bal: bal < 0 ? 0 : num(r[bal]), gi: gi.map(g => num(r[g.c])) });
+      }
+      if (!items.length) throw new Error("필요수량 파일에 품목이 없습니다.");
+      if (dup.length) throw new Error(`같은 공장과 M코드가 두 번 나옵니다: ${dup.slice(0, 3).join(", ")}. 한 줄로 합친 뒤 다시 넣으세요.`);
+      return { sheet: s.name, etd: etd.map(({ name, month }) => ({ name, month })), gi: gi.map(({ name, month }) => ({ name, month })), items };
+    }
+    throw new Error("ITEM CD와 ETD 제목이 있는 시트를 찾지 못했습니다. KET 필요수량 파일인지 확인하세요.");
+  }
+
+  function parseErp(sheets) {
+    for (const s of sheets) {
+      const f = headerRow(s.rows, h => h.includes("수주수량") && h.includes("거래처품목코드"));
+      if (!f) continue;
+      const [i, h] = f, at = n => h.indexOf(n);
+      const miss = ["거래처코드", "수주일자", "납기일자", "수주번호", "수주순번"].filter(n => at(n) < 0);
+      if (miss.length) throw new Error(`ERP 수주 파일에 ${miss.join(", ")} 열이 없습니다.`);
+      const out = [];
+      for (const r of s.rows.slice(i + 1)) {
+        const qty = r[at("수주수량")], so = str(r[at("수주번호")]);
+        if (typeof qty !== "number" && !num(qty)) continue;
+        if (!so) continue; // 합계 줄
+        const cust = str(r[at("거래처코드")]), code = str(r[at("거래처품목코드")]), fac = FACTORY[+cust] || so.slice(0, 2).toUpperCase();
+        out.push({ no: str(r[at("No")]), fac, cust, code, key: fac + "|" + code, name: str(r[at("품목명")]), qty: num(qty), date: serial(r[at("수주일자")]), due: serial(r[at("납기일자")]), so, seq: str(r[at("수주순번")]) });
+      }
+      if (!out.length) throw new Error("ERP 수주 파일에 수주가 없습니다.");
+      return out;
+    }
+    throw new Error("수주수량과 거래처품목코드 제목이 있는 시트를 찾지 못했습니다. ERP 수주 목록인지 확인하세요.");
+  }
+
+  const gap = (m, base) => { const d = (m - base + 12) % 12; return d < 6 ? d : -1; }; // 첫 ETD 달과의 차이, 지난 달은 -1
+  function autoPeriods(etd) {
+    const b = etd[0].month, idx = d => etd.map((e, i) => gap(e.month, b) === d ? i : -1).filter(i => i >= 0);
+    const a = idx(0), c = idx(1);
+    return { p1: [a[0], a.at(-1)], p2: c.length ? [c[0], c.at(-1)] : null };
+  }
+  function checkPeriods(p1, p2) {
+    if (p1[0] > p1[1]) return "1차 끝이 시작보다 빠릅니다.";
+    if (p2 && p2[0] > p2[1]) return "2차 끝이 시작보다 빠릅니다.";
+    if (p2 && p2[0] <= p1[1]) return "2차는 1차보다 뒤여야 합니다.";
+    return "";
+  }
+
+  // manual: {key: [1차 수량 또는 null, 2차 수량 또는 null]}
+  function compute(need, orders, p1, p2, manual = {}) {
+    const err = checkPeriods(p1, p2);
+    if (err) throw new Error(err);
+    const { etd, gi, items } = need, b = etd[0].month;
+    const inP = (i, p) => p && i >= p[0] && i <= p[1];
+    const group = etd.map((_, i) => inP(i, p1) ? 1 : inP(i, p2) ? 2 : 0);
+    const e1 = gap(etd[p1[1]].month, b), e2 = p2 ? gap(etd[p2[1]].month, b) : -9;
+    const giGroup = gi.map(g => { const d = g.month ? gap(g.month, b) : -1; return d <= e1 ? 1 : d <= e2 ? 2 : 0; });
+    const sum = (a, g, k) => a.reduce((x, v, i) => x + (g[i] === k ? v : 0), 0);
+    const byKey = new Map();
+    for (const o of orders) { if (!o.code) continue; if (!byKey.has(o.key)) byKey.set(o.key, []); byKey.get(o.key).push(o); }
+    for (const l of byKey.values()) l.sort((x, y) => x.date - y.date || x.due - y.due || 0);
+    const facs = new Set(orders.map(o => o.fac)), pick = new Map();
+    const state = (t, avail, got, fac) => t <= 0 ? "발주 불필요" : !facs.has(fac) ? "이 공장 ERP 자료 없음" : avail <= 0 ? "ERP 수주 없음" : avail < t ? "ERP 수주 부족" : got === t ? "딱 맞음" : "초과 선택";
+    const rows = items.map(it => {
+      const n1 = sum(it.need, group, 1), n2 = sum(it.need, group, 2), g1 = sum(it.gi, giGroup, 1), g2 = sum(it.gi, giGroup, 2);
+      const s1 = Math.max(0, n1 - it.stock - g1), s2 = p2 ? Math.max(0, n1 + n2 - it.stock - g1 - g2 - s1) : 0;
+      const man = manual[it.key] || [], list = byKey.get(it.key) || [], avail = list.reduce((x, o) => x + o.qty, 0);
+      let k = 0;
+      const take = (t, step) => { let got = 0; while (k < list.length && got < t) { got += list[k].qty; pick.set(list[k], step); k++; } return got; };
+      const t1 = man[0] ?? s1, o1 = take(t1, 1), carry = Math.min(s2, Math.max(0, o1 - s1));
+      const t2 = p2 ? (man[1] ?? s2 - carry) : 0, o2 = take(t2, 2);
+      return { ...it, n1, n2, gi1: g1, gi2: g2, s1, s2, carry, t1, t2, o1, o2, avail, st1: state(t1, avail, o1, it.fac), st2: state(t2, avail - o1, o2, it.fac) };
+    });
+    const whole = etd[p1[0]].month === etd[p1[1]].month && (!p2 || (etd[p2[0]].month === etd[p2[1]].month && etd[p2[0]].month !== etd[p1[0]].month));
+    const range = p => p ? `${etd[p[0]].name} ~ ${etd[p[1]].name}` : "";
+    return {
+      rows, group, pick, labels: whole ? [etd[p1[0]].month + "월", p2 ? etd[p2[0]].month + "월" : "2차"] : ["1차", "2차"], ranges: [range(p1), range(p2)],
+      outEtd: etd.filter((_, i) => !group[i]).map(e => e.name), outGi: gi.filter((_, i) => !giGroup[i]).map(g => g.name), skippedFirst: p1[0] > 0,
+    };
+  }
+  const api = { parseNeed, parseErp, autoPeriods, checkPeriods, compute };
+  if (typeof module !== "undefined") module.exports = api; else root.KET = api;
+})(this);
